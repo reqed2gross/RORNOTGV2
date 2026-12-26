@@ -1,0 +1,178 @@
+/* RORNO Telegram — Design Tokens & Telegram Safe Areas */
+
+:root {
+  /* RORNO Core Palette */
+  --bg-primary: #0f0f11;
+  --bg-secondary: #171719;
+  --bg-elevated: #1e1e21;
+  --bg-hover: #232327;
+  --accent: #ff7900;
+  --accent-hover: #ff8c24;
+  --accent-active: #e56c00;
+  --accent-soft: rgba(255, 121, 0, 0.14);
+  --accent-ink: #0f0f11;
+
+  --text-primary: #ffffff;
+  --text-secondary: #a0a0a0;
+  --text-muted: #75757b;
+  --border: #292929;
+  --border-strong: #38383d;
+
+  /* Semantic States (paired with icons/text) */
+  --danger: #ff5b5b;
+  --danger-soft: rgba(255, 91, 91, 0.14);
+  --success: #4ade80;
+  --success-soft: rgba(74, 222, 128, 0.14);
+  --warning: #f59e0b;
+  --warning-soft: rgba(245, 158, 11, 0.14);
+
+  /* Typography */
+  --font-display: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-body: 'Golos Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Geometry */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+
+  /* Layout & Chrome Dimensions */
+  --header-h: 54px;
+  --bottom-nav-h: 58px;
+  --container-max: 1400px;
+
+  /* Safe Areas (updated dynamically by telegram.js) */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --t-fast: 140ms;
+  --t-base: 200ms;
+
+  /* Z-index layers */
+  --z-header: 30;
+  --z-bottom-nav: 35;
+  --z-dropdown: 45;
+  --z-backdrop: 60;
+  --z-sheet: 70;
+  --z-viewer: 90;
+  --z-toast: 110;
+}
+
+/* Optional Telegram Theme Sync (applied when user enables sync in Settings) */
+html.tg-theme-sync {
+  --bg-primary: var(--tg-theme-bg-color, #0f0f11);
+  --bg-secondary: var(--tg-theme-secondary-bg-color, #171719);
+  --text-primary: var(--tg-theme-text-color, #ffffff);
+  --text-secondary: var(--tg-theme-hint-color, #a0a0a0);
+  --accent: var(--tg-theme-button-color, #ff7900);
+  --accent-ink: var(--tg-theme-button-text-color, #0f0f11);
+}
+
+/* Base Reset */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: clip;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  overflow-x: clip;
+  overscroll-behavior-y: contain;
+  font-feature-settings: 'cv02', 'cv03', 'cv04';
+}
+
+[hidden] {
+  display: none !important;
+}
+
+img,
+video,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle dark scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2e2e33;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #424249;
+}

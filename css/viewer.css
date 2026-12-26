@@ -1,0 +1,269 @@
+/* RORNO Telegram — Fullscreen Media Viewer */
+
+.media-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-viewer);
+  display: flex;
+  flex-direction: column;
+  background: #0a0a0c;
+  color: var(--text-primary);
+  animation: viewerOpen 180ms var(--ease-out);
+  overscroll-behavior: contain;
+}
+
+@keyframes viewerOpen {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.viewer-topbar {
+  position: relative;
+  z-index: 3;
+  height: calc(56px + var(--safe-top));
+  padding-top: var(--safe-top);
+  padding-left: calc(8px + var(--safe-left));
+  padding-right: calc(8px + var(--safe-right));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: linear-gradient(to bottom, rgba(10, 10, 12, 0.92), rgba(10, 10, 12, 0));
+}
+
+.viewer-counter {
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.viewer-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.viewer-icon-btn {
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  transition: background-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out);
+}
+
+.viewer-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.viewer-icon-btn.is-active {
+  color: var(--accent);
+}
+
+.viewer-icon-btn.is-active svg path {
+  fill: var(--accent);
+}
+
+/* Stage */
+.viewer-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+}
+
+.viewer-media-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  overflow: hidden;
+}
+
+.viewer-media {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 4px;
+  transform-origin: center center;
+  transition: transform 180ms var(--ease-out), opacity 160ms var(--ease-out);
+}
+
+.viewer-media.is-dragging {
+  transition: none;
+}
+
+.viewer-loader {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.viewer-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.viewer-fallback p {
+  margin: 0;
+  max-width: 340px;
+}
+
+/* Prev / Next Arrows */
+.viewer-nav-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  width: 48px;
+  height: 64px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  background: rgba(23, 23, 25, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  backdrop-filter: blur(8px);
+  transition: background-color var(--t-fast) var(--ease-out),
+    border-color var(--t-fast) var(--ease-out),
+    opacity var(--t-fast) var(--ease-out);
+}
+
+.viewer-nav-btn:hover:not(:disabled) {
+  background: rgba(35, 35, 39, 0.92);
+  border-color: var(--accent);
+}
+
+.viewer-nav-btn:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+
+.viewer-prev {
+  left: calc(12px + var(--safe-left));
+}
+
+.viewer-next {
+  right: calc(12px + var(--safe-right));
+}
+
+/* Info Drawer */
+.viewer-info-panel {
+  position: relative;
+  z-index: 4;
+  max-height: 46dvh;
+  overflow-y: auto;
+  background: var(--bg-secondary);
+  border-top: 1px solid var(--border-strong);
+  padding: 16px calc(18px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(18px + var(--safe-left));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: sheetUp 180ms var(--ease-out);
+}
+
+.viewer-info-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.viewer-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.viewer-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.viewer-description {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.viewer-tags-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.viewer-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.viewer-tag-btn {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  transition: border-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out);
+}
+
+.viewer-tag-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.viewer-info-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.viewer-info-actions > button {
+  flex: 1;
+  min-width: 140px;
+}

@@ -1,0 +1,170 @@
+/* RORNO Telegram — Responsive Breakpoints & Reduced Motion */
+
+/* Small phones (320px–390px) */
+@media (max-width: 390px) {
+  .header-inner {
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .app-main {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .search-submit-btn {
+    padding: 0 12px;
+    font-size: 0.82rem;
+  }
+
+  .gallery-grid {
+    gap: 8px;
+  }
+
+  .viewer-nav-btn {
+    width: 40px;
+    height: 52px;
+  }
+}
+
+/* Tablet (640px+) */
+@media (min-width: 640px) {
+  .app-main {
+    padding: 20px 24px calc(var(--bottom-nav-h) + var(--safe-bottom) + 32px);
+  }
+
+  .gallery-grid[data-columns='auto'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .field-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Center filter dialog cleanly on tablet/desktop */
+  .bottom-sheet {
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: min(520px, calc(100vw - 32px));
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-xl);
+    max-height: 84dvh;
+    animation: modalPop 180ms var(--ease-out);
+  }
+
+  .sheet-handle {
+    display: none;
+  }
+
+  @keyframes modalPop {
+    from {
+      opacity: 0;
+      transform: translate(-50%, -47%) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+  }
+}
+
+/* Desktop & Telegram Desktop (960px+) */
+@media (min-width: 960px) {
+  :root {
+    --header-h: 60px;
+  }
+
+  .header-inner {
+    padding: 0 28px;
+  }
+
+  .desktop-nav {
+    display: flex;
+  }
+
+  .bottom-nav {
+    display: none;
+  }
+
+  .app-main {
+    padding: 24px 28px 48px;
+  }
+
+  .toast-region {
+    bottom: 24px;
+  }
+
+  .gallery-grid[data-columns='auto'] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .settings-layout {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .settings-group-wide {
+    grid-column: 1 / -1;
+  }
+
+  /* Viewer side-by-side info panel on wide screens */
+  .media-viewer.has-info-open .viewer-info-panel {
+    position: absolute;
+    top: var(--header-h);
+    right: 0;
+    bottom: 0;
+    width: 360px;
+    max-height: none;
+    border-top: 0;
+    border-left: 1px solid var(--border-strong);
+    padding: 20px;
+  }
+
+  .media-viewer.has-info-open .viewer-stage {
+    padding-right: 360px;
+  }
+
+  .viewer-prev {
+    left: 20px;
+  }
+
+  .viewer-next {
+    right: 20px;
+  }
+}
+
+/* Wide Desktop (1280px+) */
+@media (min-width: 1280px) {
+  .gallery-grid[data-columns='auto'] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+/* Respect touch vs pointer devices for viewer arrows */
+@media (hover: none) and (pointer: coarse) {
+  .viewer-nav-btn {
+    opacity: 0.72;
+  }
+
+  .media-card:hover .media-thumb.is-loaded {
+    transform: none;
+  }
+}
+
+/* Prevent accidental hover glitches on reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

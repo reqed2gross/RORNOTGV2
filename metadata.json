@@ -1,0 +1,6 @@
+{
+  "name": "RORNO Telegram",
+  "description": "Автономное Telegram Mini App для поиска и просмотра изображений и видео по тегам без собственного backend.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
