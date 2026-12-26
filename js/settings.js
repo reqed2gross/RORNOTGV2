@@ -2,7 +2,12 @@
  * RORNO Telegram — Settings & Diagnostics View
  */
 
-import { SOURCE_PRESETS, getSourcePreset, testSourceConnection } from './api.js';
+import {
+  SOURCE_PRESETS,
+  getSourcePreset,
+  normalizeRule34Endpoint,
+  testSourceConnection,
+} from './api.js';
 import {
   clearApiCache,
   clearHistory,
@@ -237,9 +242,10 @@ export function createSettingsController({
     saveApiBtn.className = 'btn-accent';
     saveApiBtn.textContent = 'Сохранить источник';
     saveApiBtn.addEventListener('click', () => {
+      const normalizedEp = normalizeRule34Endpoint(endpointInput.value);
       const next = updateSettings({
         source: sourceSelect.value,
-        customEndpoint: endpointInput.value.trim(),
+        customEndpoint: normalizedEp,
         customApiType: customTypeSelect.value,
         apiKey: apiKeyInput.value.trim(),
         userId: userIdInput.value.trim(),
@@ -263,10 +269,14 @@ export function createSettingsController({
       diagBox.className = 'diag-result';
       diagBox.textContent = 'Выполняется прямой HTTPS-запрос (CORS)...';
 
+      const normalizedEp = normalizeRule34Endpoint(endpointInput.value);
+      if (normalizedEp !== endpointInput.value.trim()) {
+        endpointInput.value = normalizedEp;
+      }
       const probeSettings = {
         ...getSettings(),
         source: sourceSelect.value,
-        customEndpoint: endpointInput.value.trim(),
+        customEndpoint: normalizedEp,
         customApiType: customTypeSelect.value,
         apiKey: apiKeyInput.value.trim(),
         userId: userIdInput.value.trim(),

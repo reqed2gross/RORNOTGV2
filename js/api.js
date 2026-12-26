@@ -116,6 +116,47 @@ function validateEndpointSecurity(endpoint) {
   return parsed;
 }
 
+/**
+ * Normalizes any rule34.xxx / www.rule34.xxx / bare api.rule34.xxx URL to the CORS-friendly DAPI endpoint.
+ * Returns the original trimmed string for non-Rule34 URLs.
+ */
+export function normalizeRule34Endpoint(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  let withProto = trimmed;
+  if (/^(www\.|api\.)?rule34\.xxx(\/|$|\?)/i.test(withProto)) {
+    withProto = `https://${withProto}`;
+  }
+  let parsed;
+  try {
+    parsed = new URL(withProto);
+  } catch {
+    return trimmed;
+  }
+  if (!/^(www\.|api\.)?rule34\.xxx$/i.test(parsed.hostname)) {
+    return trimmed;
+  }
+  parsed.protocol = 'https:';
+  parsed.hostname = 'api.rule34.xxx';
+  if (!parsed.pathname || parsed.pathname === '/') {
+    parsed.pathname = '/index.php';
+  }
+  const pageParam = parsed.searchParams.get('page');
+  const sParam = parsed.searchParams.get('s');
+  if (!pageParam || pageParam === 'post' || sParam === 'list') {
+    parsed.searchParams.set('page', 'dapi');
+    parsed.searchParams.set('s', 'post');
+    parsed.searchParams.set('q', 'index');
+  } else {
+    if (!parsed.searchParams.has('s')) parsed.searchParams.set('s', 'post');
+    if (!parsed.searchParams.has('q')) parsed.searchParams.set('q', 'index');
+  }
+  if (!parsed.searchParams.has('json')) {
+    parsed.searchParams.set('json', '1');
+  }
+  return parsed.toString();
+}
+
 async function fetchWithTimeout(url, { timeoutMs = 15000, signal, headers = {} } = {}) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new ApiError(
@@ -482,22 +523,14 @@ async function fetchDapi({ source, query, mediaFilter, sort, safeMode, page, pag
     source === 'rule34'
       ? 'https://api.rule34.xxx/index.php?page=dapi&s=post&q=index&json=1'
       : 'https://safebooru.org/index.php?page=dapi&s=post&q=index&json=1';
-  const endpointBase = customEndpoint?.trim() || defaultEp;
+  const rawEndpoint = customEndpoint?.trim() || defaultEp;
+  const endpointBase = normalizeRule34Endpoint(rawEndpoint) || defaultEp;
   const url = validateEndpointSecurity(endpointBase);
 
-  // Rule34 main domain (rule34.xxx) serves Cloudflare 403 without CORS; use api.rule34.xxx.
-  if (source === 'rule34' && /^(www\.)?rule34\.xxx$/i.test(url.hostname)) {
-    url.hostname = 'api.rule34.xxx';
-  }
-  if (/^api\.rule34\.xxx$/i.test(url.hostname)) {
-    if (!url.pathname || url.pathname === '/') url.pathname = '/index.php';
-    if (!url.searchParams.has('page')) url.searchParams.set('page', 'dapi');
-    if (!url.searchParams.has('s')) url.searchParams.set('s', 'post');
-    if (!url.searchParams.has('q')) url.searchParams.set('q', 'index');
-    if (!url.searchParams.has('json')) url.searchParams.set('json', '1');
-  }
-
-  if (source === 'rule34' && (!apiKey?.trim() || !userId?.trim())) {
+  const isRule34Api = /^api\.rule34\.xxx$/i.test(url.hostname);
+  const effApiKey = apiKey?.trim() || url.searchParams.get('api_key')?.trim() || '';
+  const effUserId = userId?.trim() || url.searchParams.get('user_id')?.trim() || '';
+  if (isRule34Api && (!effApiKey || !effUserId)) {
     throw new ApiError(
       'AUTH',
       'Не указаны User ID или API-ключ',
@@ -764,18 +797,25 @@ export async function searchPosts(options) {
     }
   }
 
+  const normalizedEp = normalizeRule34Endpoint(params.customEndpoint);
+  const isRule34CustomUrl = /^(https?:\/\/)?(www\.|api\.)?rule34\.xxx(\/|$|\?)/i.test(
+    params.customEndpoint.trim()
+  );
+
   let result;
-  if (params.source === 'wikimedia') {
+  if (isRule34CustomUrl && params.source !== 'wikimedia') {
+    result = await fetchDapi({ ...params, customEndpoint: normalizedEp });
+  } else if (params.source === 'wikimedia') {
     result = await fetchWikimedia(params);
   } else if (params.source === 'danbooru') {
     result = await fetchDanbooru(params);
   } else if (params.source === 'rule34' || params.source === 'dapi') {
-    result = await fetchDapi(params);
+    result = await fetchDapi({ ...params, customEndpoint: normalizedEp });
   } else if (params.source === 'custom') {
     if (params.customApiType === 'danbooru') {
       result = await fetchDanbooru(params);
     } else if (params.customApiType === 'dapi') {
-      result = await fetchDapi(params);
+      result = await fetchDapi({ ...params, customEndpoint: normalizedEp });
     } else {
       result = await fetchGenericCustom(params);
     }
