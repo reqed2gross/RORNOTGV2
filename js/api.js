@@ -138,11 +138,19 @@ async function fetchWithTimeout(url, { timeoutMs = 15000, signal, headers = {} }
     signal.addEventListener('abort', onExternalAbort, { once: true });
   }
 
+  let targetHost = '';
+  try {
+    targetHost = new URL(url).hostname;
+  } catch {
+    targetHost = 'источник';
+  }
+
   try {
     const response = await fetch(url, {
       method: 'GET',
       mode: 'cors',
       credentials: 'omit',
+      referrerPolicy: 'no-referrer',
       headers,
       signal: controller.signal,
     });
@@ -182,15 +190,28 @@ async function fetchWithTimeout(url, { timeoutMs = 15000, signal, headers = {} }
       throw new ApiError(
         'TIMEOUT',
         'Тайм-аут запроса',
-        'Источник не ответил вовремя (превышено 15 сек).',
+        `Источник ${targetHost} не ответил вовремя (превышено 15 сек).`,
         'Повторите запрос или уменьшите количество публикаций на страницу.'
       );
     }
+    const rawDetail = String(err?.message || '').replace(/https?:\/\/\S+/gi, '').trim();
+    const detailSuffix = rawDetail ? ` (${rawDetail})` : '';
+    let hint =
+      'Без собственного backend работают только HTTPS API с заголовком Access-Control-Allow-Origin.';
+    if (/^(www\.)?rule34\.xxx$/i.test(targetHost)) {
+      hint =
+        'Для Rule34 используйте поддомен https://api.rule34.xxx (оставьте поле «Адрес API» пустым).';
+    } else if (/^api\.rule34\.xxx$/i.test(targetHost)) {
+      hint =
+        'api.rule34.xxx обычно отдаёт CORS (*), значит запрос заблокирован сетью/провайдером или Cloudflare на этом устройстве (проверьте VPN/другую сеть или выберите Wikimedia Commons).';
+    } else if (/safebooru\.org|gelbooru\.com/i.test(targetHost)) {
+      hint = `${targetHost} не отдаёт заголовок Access-Control-Allow-Origin, поэтому браузер блокирует прямой запрос. Выберите Rule34 API или Wikimedia Commons.`;
+    }
     throw new ApiError(
       'CORS',
-      'Прямой запрос заблокирован (CORS / сеть)',
-      'Браузер или WebView Telegram не смог напрямую получить ответ от источника.',
-      'Без собственного backend работают только HTTPS API с заголовком Access-Control-Allow-Origin. Переключитесь на Wikimedia Commons или укажите CORS-совместимый адрес в «Настройках».'
+      `Запрос к ${targetHost} заблокирован (CORS / сеть)`,
+      `Браузер или WebView Telegram не смог получить ответ от ${targetHost}${detailSuffix}.`,
+      hint
     );
   } finally {
     clearTimeout(timeoutId);
@@ -201,8 +222,15 @@ async function fetchWithTimeout(url, { timeoutMs = 15000, signal, headers = {} }
 function makeCacheKey(params) {
   return JSON.stringify({
     s: params.source,
-    e: params.source === 'custom' || params.source === 'dapi' ? params.customEndpoint : '',
+    e:
+      params.source === 'custom' ||
+      params.source === 'dapi' ||
+      params.source === 'rule34' ||
+      params.source === 'danbooru'
+        ? params.customEndpoint
+        : '',
     a: params.source === 'custom' ? params.customApiType : '',
+    au: params.apiKey && params.userId ? 1 : 0,
     q: params.query.trim().toLowerCase(),
     m: params.mediaFilter,
     o: params.sort,
@@ -456,6 +484,18 @@ async function fetchDapi({ source, query, mediaFilter, sort, safeMode, page, pag
       : 'https://safebooru.org/index.php?page=dapi&s=post&q=index&json=1';
   const endpointBase = customEndpoint?.trim() || defaultEp;
   const url = validateEndpointSecurity(endpointBase);
+
+  // Rule34 main domain (rule34.xxx) serves Cloudflare 403 without CORS; use api.rule34.xxx.
+  if (source === 'rule34' && /^(www\.)?rule34\.xxx$/i.test(url.hostname)) {
+    url.hostname = 'api.rule34.xxx';
+  }
+  if (/^api\.rule34\.xxx$/i.test(url.hostname)) {
+    if (!url.pathname || url.pathname === '/') url.pathname = '/index.php';
+    if (!url.searchParams.has('page')) url.searchParams.set('page', 'dapi');
+    if (!url.searchParams.has('s')) url.searchParams.set('s', 'post');
+    if (!url.searchParams.has('q')) url.searchParams.set('q', 'index');
+    if (!url.searchParams.has('json')) url.searchParams.set('json', '1');
+  }
 
   if (source === 'rule34' && (!apiKey?.trim() || !userId?.trim())) {
     throw new ApiError(
@@ -802,10 +842,15 @@ export async function fetchTagSuggestions(term, settings, signal) {
 /* ---------- CORS / Endpoint Diagnostic Probe ---------- */
 export async function testSourceConnection(settings) {
   const started = performance.now();
+  const preset = getSourcePreset(settings.source);
+  const probeQuery =
+    settings.source === 'wikimedia'
+      ? settings.defaultQuery || 'architecture'
+      : preset.defaultTags?.[0] || 'scenery';
   try {
     const res = await searchPosts({
       settings: { ...settings, pageSize: 6 },
-      query: settings.defaultQuery || 'architecture',
+      query: probeQuery,
       page: 1,
       bypassCache: true,
     });

@@ -284,7 +284,7 @@ export function createSettingsController({
       const nextSource = sourceSelect.value;
       draftApi = {
         source: nextSource,
-        customEndpoint: endpointInput.value,
+        customEndpoint: nextSource === 'custom' ? endpointInput.value : '',
         customApiType: customTypeSelect.value,
         apiKey: apiKeyInput.value,
         userId: userIdInput.value,
