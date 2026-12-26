@@ -18,11 +18,14 @@ export function createSettingsController({
   updateSettings,
   getFavorites,
   onRestoreFavorites,
+  onRestoreHistory,
+  onHistoryChanged,
   onSourceChanged,
   onToast,
 }) {
   const container = document.getElementById('settings-container');
   let diagMessage = null;
+  let draftApi = null;
 
   function makeToggle({ id, title, subtitle, checked, onChange }) {
     const row = document.createElement('div');
@@ -99,17 +102,22 @@ export function createSettingsController({
     sourceRow.append(sourceLabel, sourceSelect, sourceNote);
     apiGroup.appendChild(sourceRow);
 
-    const needsEndpoint = settings.source === 'custom' || settings.source === 'dapi' || settings.source === 'danbooru';
+    const currentSource = draftApi?.source ?? settings.source;
+    const activePreset = getSourcePreset(currentSource);
+    sourceSelect.value = currentSource;
+    sourceNote.textContent = activePreset.note;
+
     const endpointInput = document.createElement('input');
     endpointInput.id = 'set-endpoint';
     endpointInput.type = 'url';
     endpointInput.className = 'field-input';
-    endpointInput.placeholder = preset.endpoint || 'https://example.com/api/posts';
-    endpointInput.value = settings.customEndpoint || '';
+    endpointInput.placeholder = activePreset.endpoint || 'https://example.com/api/posts';
+    endpointInput.value = draftApi?.customEndpoint ?? settings.customEndpoint ?? '';
 
     const customTypeSelect = document.createElement('select');
     customTypeSelect.id = 'set-custom-type';
     customTypeSelect.className = 'field-select';
+    const currentCustomType = draftApi?.customApiType ?? settings.customApiType;
     [
       { value: 'dapi', label: 'DAPI (Gelbooru / Safebooru / Rule34)' },
       { value: 'danbooru', label: 'Danbooru JSON' },
@@ -118,71 +126,99 @@ export function createSettingsController({
       const opt = document.createElement('option');
       opt.value = o.value;
       opt.textContent = o.label;
-      opt.selected = o.value === settings.customApiType;
+      opt.selected = o.value === currentCustomType;
       customTypeSelect.appendChild(opt);
     });
-
-    const apiKeyInput = document.createElement('input');
-    apiKeyInput.id = 'set-api-key';
-    apiKeyInput.type = 'password';
-    apiKeyInput.autocomplete = 'off';
-    apiKeyInput.className = 'field-input';
-    apiKeyInput.placeholder = 'Необязательно (хранится только локально)';
-    apiKeyInput.value = settings.apiKey || '';
 
     const userIdInput = document.createElement('input');
     userIdInput.id = 'set-user-id';
     userIdInput.type = 'text';
     userIdInput.autocomplete = 'off';
+    userIdInput.inputMode = 'text';
     userIdInput.className = 'field-input';
-    userIdInput.placeholder = 'User ID / login (если требует источник)';
-    userIdInput.value = settings.userId || '';
+    userIdInput.placeholder =
+      currentSource === 'rule34'
+        ? 'Обязательно для Rule34 (например, 1234567)'
+        : 'User ID / login (если требует источник)';
+    userIdInput.value = draftApi?.userId ?? settings.userId ?? '';
 
-    if (needsEndpoint) {
-      const epRow = document.createElement('div');
-      epRow.className = 'field-row';
-      const epLbl = document.createElement('label');
-      epLbl.className = 'field-label';
-      epLbl.htmlFor = 'set-endpoint';
-      epLbl.textContent =
-        settings.source === 'custom'
-          ? 'HTTPS URL вашего API'
-          : 'Адрес API (оставьте пустым для адреса по умолчанию)';
-      epRow.append(epLbl, endpointInput);
-      apiGroup.appendChild(epRow);
+    const apiKeyWrap = document.createElement('div');
+    apiKeyWrap.className = 'input-with-action';
+    const apiKeyInput = document.createElement('input');
+    apiKeyInput.id = 'set-api-key';
+    apiKeyInput.type = 'password';
+    apiKeyInput.autocomplete = 'off';
+    apiKeyInput.className = 'field-input';
+    apiKeyInput.placeholder =
+      currentSource === 'rule34'
+        ? 'Обязательный API-ключ Rule34'
+        : 'Необязательно (хранится локально)';
+    apiKeyInput.value = draftApi?.apiKey ?? settings.apiKey ?? '';
 
-      if (settings.source === 'custom') {
-        const typeRow = document.createElement('div');
-        typeRow.className = 'field-row';
-        const typeLbl = document.createElement('label');
-        typeLbl.className = 'field-label';
-        typeLbl.htmlFor = 'set-custom-type';
-        typeLbl.textContent = 'Формат ответа API';
-        typeRow.append(typeLbl, customTypeSelect);
-        apiGroup.appendChild(typeRow);
-      }
+    const toggleKeyBtn = document.createElement('button');
+    toggleKeyBtn.type = 'button';
+    toggleKeyBtn.className = 'input-action-btn';
+    toggleKeyBtn.textContent = 'Показать';
+    toggleKeyBtn.setAttribute('aria-label', 'Показать или скрыть API-ключ');
+    toggleKeyBtn.addEventListener('click', () => {
+      const reveal = apiKeyInput.type === 'password';
+      apiKeyInput.type = reveal ? 'text' : 'password';
+      toggleKeyBtn.textContent = reveal ? 'Скрыть' : 'Показать';
+    });
+    apiKeyWrap.append(apiKeyInput, toggleKeyBtn);
 
-      const authGrid = document.createElement('div');
-      authGrid.className = 'field-grid';
-      const keyRow = document.createElement('div');
-      keyRow.className = 'field-row';
-      const keyLbl = document.createElement('label');
-      keyLbl.className = 'field-label';
-      keyLbl.htmlFor = 'set-api-key';
-      keyLbl.textContent = 'API-ключ (локально)';
-      keyRow.append(keyLbl, apiKeyInput);
+    const epRow = document.createElement('div');
+    epRow.className = 'field-row';
+    const epLbl = document.createElement('label');
+    epLbl.className = 'field-label';
+    epLbl.htmlFor = 'set-endpoint';
+    epLbl.textContent =
+      currentSource === 'custom'
+        ? 'HTTPS URL вашего API'
+        : 'Адрес API (оставьте пустым для адреса по умолчанию)';
+    epRow.append(epLbl, endpointInput);
+    apiGroup.appendChild(epRow);
 
-      const uidRow = document.createElement('div');
-      uidRow.className = 'field-row';
-      const uidLbl = document.createElement('label');
-      uidLbl.className = 'field-label';
-      uidLbl.htmlFor = 'set-user-id';
-      uidLbl.textContent = 'User ID / Login (локально)';
-      uidRow.append(uidLbl, userIdInput);
-
-      authGrid.append(keyRow, uidRow);
-      apiGroup.appendChild(authGrid);
+    if (currentSource === 'custom') {
+      const typeRow = document.createElement('div');
+      typeRow.className = 'field-row';
+      const typeLbl = document.createElement('label');
+      typeLbl.className = 'field-label';
+      typeLbl.htmlFor = 'set-custom-type';
+      typeLbl.textContent = 'Формат ответа API';
+      typeRow.append(typeLbl, customTypeSelect);
+      apiGroup.appendChild(typeRow);
     }
+
+    const authGrid = document.createElement('div');
+    authGrid.className = 'field-grid';
+
+    const uidRow = document.createElement('div');
+    uidRow.className = 'field-row';
+    const uidLbl = document.createElement('label');
+    uidLbl.className = 'field-label';
+    uidLbl.htmlFor = 'set-user-id';
+    uidLbl.textContent = 'User ID';
+    uidRow.append(uidLbl, userIdInput);
+
+    const keyRow = document.createElement('div');
+    keyRow.className = 'field-row';
+    const keyLbl = document.createElement('label');
+    keyLbl.className = 'field-label';
+    keyLbl.htmlFor = 'set-api-key';
+    keyLbl.textContent = 'API-ключ';
+    keyRow.append(keyLbl, apiKeyWrap);
+
+    authGrid.append(uidRow, keyRow);
+    apiGroup.appendChild(authGrid);
+
+    const authHint = document.createElement('p');
+    authHint.className = 'field-hint';
+    authHint.textContent =
+      currentSource === 'rule34'
+        ? 'Для Rule34 введите личные User ID и API-ключ и нажмите «Сохранить источник». По умолчанию ключи хранятся только локально (облако TG включается ниже).'
+        : 'Поля User ID и API-ключ доступны для любых источников (Rule34, Danbooru, свой API). Для Wikimedia Commons можно оставить их пустыми.';
+    apiGroup.appendChild(authHint);
 
     const diagBox = document.createElement('div');
     diagBox.className = 'diag-result';
@@ -208,6 +244,7 @@ export function createSettingsController({
         apiKey: apiKeyInput.value.trim(),
         userId: userIdInput.value.trim(),
       });
+      draftApi = null;
       diagMessage = null;
       haptic('success');
       onToast?.(`Источник обновлён: ${getSourcePreset(next.source).name}`, 'accent');
@@ -244,9 +281,15 @@ export function createSettingsController({
     });
 
     sourceSelect.addEventListener('change', () => {
-      updateSettings({ source: sourceSelect.value });
+      const nextSource = sourceSelect.value;
+      draftApi = {
+        source: nextSource,
+        customEndpoint: endpointInput.value,
+        customApiType: customTypeSelect.value,
+        apiKey: apiKeyInput.value,
+        userId: userIdInput.value,
+      };
       diagMessage = null;
-      onSourceChanged?.();
       render();
     });
 
@@ -449,10 +492,20 @@ export function createSettingsController({
       storageGroup.appendChild(
         makeToggle({
           id: 'tog-cloud-sync',
-          title: 'Синхронизация Telegram CloudStorage',
-          subtitle: 'Учитывается при нефорсированной синхронизации настроек и избранного (до 4096 Б UTF-8)',
+          title: 'Память Telegram (CloudStorage)',
+          subtitle: 'Автосохранение настроек, истории поиска и избранного между устройствами (до 4096 Б UTF-8 на ключ)',
           checked: settings.cloudSyncEnabled !== false,
           onChange: (val) => updateSettings({ cloudSyncEnabled: val }),
+        })
+      );
+
+      storageGroup.appendChild(
+        makeToggle({
+          id: 'tog-cloud-creds',
+          title: 'Синхронизировать ID и API-ключ',
+          subtitle: 'Сохранять User ID и API-ключ в вашем личном Telegram CloudStorage этого бота (при выключении удаляется из облака)',
+          checked: Boolean(settings.syncCredentialsInCloud),
+          onChange: (val) => updateSettings({ syncCredentialsInCloud: val }),
         })
       );
 
@@ -466,8 +519,9 @@ export function createSettingsController({
           haptic('success');
           const partial =
             res.totalFavs > res.syncedFavs ? ` из ${res.totalFavs}` : '';
+          const credsLabel = res.syncedCreds ? ', ID/API сохр.' : '';
           onToast?.(
-            `CloudStorage: ${res.syncedFavs}${partial} избр. (${res.bytesUsed?.favorites ?? 0}/4096 Б)`,
+            `CloudStorage: ${res.syncedFavs}${partial} избр., история ${res.syncedHistory}${credsLabel} (${res.bytesUsed?.favorites ?? 0}/4096 Б)`,
             'accent'
           );
         } else {
@@ -485,14 +539,41 @@ export function createSettingsController({
           onToast?.('В CloudStorage пока нет сохранённых данных');
           return;
         }
-        if (res.prefs) updateSettings(res.prefs);
+        const prev = getSettings();
+        if (res.prefs) {
+          const nextPrefs = { ...res.prefs };
+          if (!nextPrefs.apiKey && prev.apiKey) delete nextPrefs.apiKey;
+          if (!nextPrefs.userId && prev.userId) delete nextPrefs.userId;
+          updateSettings(nextPrefs);
+        }
         const merged = res.favs?.length ? onRestoreFavorites?.(res.favs) || 0 : 0;
+        const histCount = res.history?.length || 0;
+        if (histCount) onRestoreHistory?.(res.history);
+        draftApi = null;
         haptic('success');
-        onToast?.(`Загружено из CloudStorage (добавлено избр.: ${merged})`, 'accent');
+        onToast?.(
+          `Загружено из облака TG (избр.: +${merged}, история: ${histCount})`,
+          'accent'
+        );
+        if (
+          res.prefs &&
+          (res.prefs.source !== prev.source ||
+            res.prefs.customEndpoint !== prev.customEndpoint ||
+            res.prefs.apiKey !== prev.apiKey ||
+            res.prefs.userId !== prev.userId)
+        ) {
+          onSourceChanged?.();
+        }
         render();
       });
 
       storageActions.append(cloudSaveBtn, cloudLoadBtn);
+    } else {
+      const cloudHint = document.createElement('p');
+      cloudHint.className = 'field-hint';
+      cloudHint.textContent =
+        'Сейчас используется localStorage браузера. Память Telegram CloudStorage включится автоматически при запуске внутри Telegram.';
+      storageGroup.appendChild(cloudHint);
     }
 
     const clearCacheBtn = document.createElement('button');
@@ -512,6 +593,7 @@ export function createSettingsController({
     clearHistBtn.textContent = 'Очистить историю';
     clearHistBtn.addEventListener('click', () => {
       clearHistory();
+      onHistoryChanged?.();
       haptic('selection');
       onToast?.('История поиска очищена');
     });
@@ -525,6 +607,7 @@ export function createSettingsController({
       if (!ok) return;
       const defaults = resetSettings();
       updateSettings(defaults);
+      draftApi = null;
       diagMessage = null;
       onSourceChanged?.();
       onToast?.('Настройки сброшены');

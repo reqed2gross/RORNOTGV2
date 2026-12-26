@@ -29,6 +29,15 @@ export const SOURCE_PRESETS = Object.freeze([
     defaultTags: ['scenery', 'night', 'cityscape', 'sky', 'clouds', 'water'],
   },
   {
+    id: 'rule34',
+    name: 'Rule34 API (нужны ID и API-ключ)',
+    endpoint: 'https://api.rule34.xxx/index.php?page=dapi&s=post&q=index&json=1',
+    note: 'Поддерживает CORS (Access-Control-Allow-Origin: *). Требуются ваши личные User ID и API-ключ (укажите ниже).',
+    requiresKey: true,
+    corsFriendly: true,
+    defaultTags: ['scenery', 'night', 'sunset', 'city', 'water', 'sky'],
+  },
+  {
     id: 'dapi',
     name: 'Safebooru / DAPI',
     endpoint: 'https://safebooru.org/index.php?page=dapi&s=post&q=index&json=1',
@@ -440,10 +449,22 @@ async function fetchDanbooru({ query, mediaFilter, sort, safeMode, page, pageSiz
 }
 
 /* ---------- Adapter 3: DAPI (Gelbooru / Safebooru / Rule34 compatible, JSON + XML) ---------- */
-async function fetchDapi({ query, mediaFilter, sort, safeMode, page, pageSize, apiKey, userId, customEndpoint, signal }) {
-  const endpointBase =
-    customEndpoint?.trim() || 'https://safebooru.org/index.php?page=dapi&s=post&q=index&json=1';
+async function fetchDapi({ source, query, mediaFilter, sort, safeMode, page, pageSize, apiKey, userId, customEndpoint, signal }) {
+  const defaultEp =
+    source === 'rule34'
+      ? 'https://api.rule34.xxx/index.php?page=dapi&s=post&q=index&json=1'
+      : 'https://safebooru.org/index.php?page=dapi&s=post&q=index&json=1';
+  const endpointBase = customEndpoint?.trim() || defaultEp;
   const url = validateEndpointSecurity(endpointBase);
+
+  if (source === 'rule34' && (!apiKey?.trim() || !userId?.trim())) {
+    throw new ApiError(
+      'AUTH',
+      'Не указаны User ID или API-ключ',
+      'Для api.rule34.xxx требуются личные User ID и API-ключ.',
+      'Заполните поля «User ID» и «API-ключ» в разделе «Настройки» и нажмите «Сохранить источник».'
+    );
+  }
 
   const tags = query.trim().split(/\s+/).filter(Boolean);
   if (safeMode === 'safe' && !tags.some((t) => t.startsWith('rating:'))) {
@@ -505,6 +526,16 @@ async function fetchDapi({ query, mediaFilter, sort, safeMode, page, pageSize, a
       parsed = JSON.parse(text);
     } catch {
       throw new ApiError('PARSE', 'Ошибка разбора ответа', 'Ответ API не похож ни на JSON, ни на XML.');
+    }
+    if (typeof parsed === 'string') {
+      const msg = parsed.trim();
+      const isAuth = /missing auth|unauthorized|invalid api|access denied|authentication/i.test(msg);
+      throw new ApiError(
+        isAuth ? 'AUTH' : 'HTTP',
+        isAuth ? 'Требуется авторизация (User ID / API-ключ)' : 'Ответ источника',
+        msg || 'Источник вернул текстовое сообщение вместо списка публикаций.',
+        isAuth ? 'Проверьте поля «User ID» и «API-ключ» в разделе «Настройки».' : ''
+      );
     }
     if (parsed && !Array.isArray(parsed) && (parsed.success === false || parsed.error)) {
       throw new ApiError(
@@ -698,7 +729,7 @@ export async function searchPosts(options) {
     result = await fetchWikimedia(params);
   } else if (params.source === 'danbooru') {
     result = await fetchDanbooru(params);
-  } else if (params.source === 'dapi') {
+  } else if (params.source === 'rule34' || params.source === 'dapi') {
     result = await fetchDapi(params);
   } else if (params.source === 'custom') {
     if (params.customApiType === 'danbooru') {

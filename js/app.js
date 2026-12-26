@@ -15,8 +15,15 @@ import {
 } from './gallery.js';
 import { createSearchController } from './search.js';
 import { createSettingsController } from './settings.js';
-import { loadSettings, saveSettings } from './storage.js';
 import {
+  loadSettings,
+  mergeHistory,
+  restoreFromCloudStorage,
+  saveSettings,
+  scheduleCloudSync,
+} from './storage.js';
+import {
+  getTelegramInfo,
   haptic,
   initTelegram,
   pushBackHandler,
@@ -106,6 +113,7 @@ function bootstrap() {
     onChange: () => {
       updateFavoriteStatesInGrid(galleryGrid, favorites.isFavorite);
       viewer?.syncFavoriteButton();
+      scheduleCloudSync(() => settings, favorites.getAll);
     },
   });
 
@@ -120,7 +128,7 @@ function bootstrap() {
     onToast: showToast,
   });
 
-  function updateSettings(partial) {
+  function updateSettings(partial, { syncCloud = true } = {}) {
     const prev = settings;
     settings = saveSettings(partial);
 
@@ -144,6 +152,9 @@ function bootstrap() {
     if (needsRefetch && currentView === 'feed') {
       loadFeed({ page: 1, append: false });
     }
+    if (syncCloud) {
+      scheduleCloudSync(() => settings, favorites.getAll);
+    }
     return settings;
   }
 
@@ -151,6 +162,7 @@ function bootstrap() {
     getSettings: () => settings,
     onSearch: (q) => {
       loadFeed({ page: 1, append: false, queryOverride: q });
+      scheduleCloudSync(() => settings, favorites.getAll);
     },
   });
 
@@ -159,6 +171,14 @@ function bootstrap() {
     updateSettings,
     getFavorites: favorites.getAll,
     onRestoreFavorites: (cloudFavs) => favorites.mergeFromCloud(cloudFavs),
+    onRestoreHistory: (cloudHistory) => {
+      mergeHistory(cloudHistory);
+      search.refreshTags();
+    },
+    onHistoryChanged: () => {
+      search.refreshTags();
+      scheduleCloudSync(() => settings, favorites.getAll);
+    },
     onSourceChanged: () => {
       search.refreshTags();
       loadFeed({ page: 1, append: false, bypassCache: true });
@@ -230,6 +250,7 @@ function bootstrap() {
       haptic('selection');
       settings = saveSettings({ mediaFilter: next });
       syncMediaFilterButtons();
+      scheduleCloudSync(() => settings, favorites.getAll);
       loadFeed({ page: 1, append: false });
     });
   });
@@ -340,6 +361,7 @@ function bootstrap() {
     const preset = getSourcePreset(settings.source);
     settings = saveSettings({ mediaFilter: 'all' });
     syncMediaFilterButtons();
+    scheduleCloudSync(() => settings, favorites.getAll);
     search.setQuery(preset.defaultTags[0] || '', { trigger: true });
   });
 
@@ -532,11 +554,70 @@ function bootstrap() {
   });
 
   /* ---------- Initial Boot ---------- */
+  const defaultQueryForSource = (s) =>
+    s.source === 'wikimedia' ? s.defaultQuery || 'architecture night' : '';
+
   syncMediaFilterButtons();
   applyGridPreferences(galleryGrid, settings);
-  const initialQuery =
-    settings.source === 'wikimedia' ? settings.defaultQuery || 'architecture night' : '';
-  search.setQuery(initialQuery, { trigger: true });
+  search.setQuery(defaultQueryForSource(settings), { trigger: true });
+
+  // Auto-restore persistent memory from Telegram CloudStorage when running in Telegram
+  if (getTelegramInfo().cloudStorageSupported) {
+    restoreFromCloudStorage()
+      .then((res) => {
+        if (!res?.ok) return;
+
+        if (res.history?.length) {
+          mergeHistory(res.history);
+          search.refreshTags();
+        }
+        if (res.favs?.length) {
+          favorites.mergeFromCloud(res.favs);
+        }
+
+        if (res.prefs && res.prefs.cloudSyncEnabled !== false) {
+          const prev = settings;
+          const nextPrefs = { ...res.prefs };
+          // Never wipe locally saved credentials with empty values from cloud
+          if (!nextPrefs.apiKey && prev.apiKey) delete nextPrefs.apiKey;
+          if (!nextPrefs.userId && prev.userId) delete nextPrefs.userId;
+
+          const sourceChanged =
+            (nextPrefs.source !== undefined && nextPrefs.source !== prev.source) ||
+            (nextPrefs.customEndpoint !== undefined && nextPrefs.customEndpoint !== prev.customEndpoint) ||
+            (nextPrefs.customApiType !== undefined && nextPrefs.customApiType !== prev.customApiType) ||
+            (nextPrefs.apiKey !== undefined && nextPrefs.apiKey !== prev.apiKey) ||
+            (nextPrefs.userId !== undefined && nextPrefs.userId !== prev.userId) ||
+            (nextPrefs.mediaFilter !== undefined && nextPrefs.mediaFilter !== prev.mediaFilter);
+
+          settings = saveSettings(nextPrefs);
+          if (nextPrefs.syncTelegramTheme !== undefined) {
+            setThemeSync(settings.syncTelegramTheme);
+          }
+          if (nextPrefs.hapticsEnabled !== undefined) {
+            setHapticsEnabled(settings.hapticsEnabled);
+          }
+          syncMediaFilterButtons();
+          applyGridPreferences(galleryGrid, settings);
+          syncPaginationUI();
+
+          if (currentView === 'favorites') {
+            favorites.render();
+          } else if (
+            currentView === 'settings' &&
+            !document.activeElement?.closest('#settings-container')
+          ) {
+            settingsCtrl.render();
+          }
+
+          if (sourceChanged) {
+            search.refreshTags();
+            search.setQuery(defaultQueryForSource(settings), { trigger: true });
+          }
+        }
+      })
+      .catch(() => {});
+  }
 }
 
 if (document.readyState === 'loading') {

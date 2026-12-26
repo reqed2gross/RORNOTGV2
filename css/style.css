@@ -1172,6 +1172,42 @@
   transition: color var(--t-fast) var(--ease-out);
 }
 
+.bottom-tab:focus-visible {
+  outline-offset: -3px;
+  border-radius: 6px;
+}
+
+.input-with-action {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.input-with-action .field-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.input-action-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out);
+}
+
+.input-action-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
 .bottom-tab.is-active {
   color: var(--accent);
 }

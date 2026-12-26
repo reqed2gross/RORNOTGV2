@@ -16,6 +16,8 @@ const IDB_VERSION = 1;
 const IDB_STORE = 'api_responses';
 const CLOUD_SETTINGS_KEY = 'rorno_settings_v1';
 const CLOUD_FAV_IDS_KEY = 'rorno_fav_meta_v1';
+const CLOUD_CREDS_KEY = 'rorno_creds_v1';
+const CLOUD_HISTORY_KEY = 'rorno_history_v1';
 const CLOUD_MAX_BYTES = 4000;
 
 /**
@@ -70,6 +72,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   syncTelegramTheme: false,
   hapticsEnabled: true,
   cloudSyncEnabled: true,
+  syncCredentialsInCloud: false,
   autoplayVideo: false,
   loopVideo: true,
   defaultQuery: 'architecture night',
@@ -291,7 +294,7 @@ export async function getCacheStats() {
 }
 
 /* ---------- Telegram CloudStorage Sync (small payloads <= 4KB UTF-8) ---------- */
-export async function syncToCloudStorage(settings, favorites, { force = false } = {}) {
+export async function syncToCloudStorage(settings, favorites, { force = false, history } = {}) {
   const info = getTelegramInfo();
   if (!info.cloudStorageSupported) {
     return { ok: false, reason: 'Telegram CloudStorage недоступен в этом окружении.' };
@@ -300,17 +303,22 @@ export async function syncToCloudStorage(settings, favorites, { force = false } 
     return { ok: false, reason: 'Синхронизация с CloudStorage отключена в настройках.' };
   }
 
-  // Never store API keys or secrets in CloudStorage; only safe UI preferences.
   const safePrefs = {
     source: settings.source,
+    customEndpoint: sanitizeUrl(settings.customEndpoint, { allowHttp: true }),
+    customApiType: settings.customApiType,
     columns: settings.columns,
     fit: settings.fit,
     paginationMode: settings.paginationMode,
     pageSize: settings.pageSize,
     safeMode: settings.safeMode,
+    sort: settings.sort,
+    mediaFilter: settings.mediaFilter,
+    cacheTtlMinutes: settings.cacheTtlMinutes,
     syncTelegramTheme: settings.syncTelegramTheme,
     hapticsEnabled: settings.hapticsEnabled,
     cloudSyncEnabled: settings.cloudSyncEnabled !== false,
+    syncCredentialsInCloud: Boolean(settings.syncCredentialsInCloud),
     loopVideo: settings.loopVideo,
     autoplayVideo: settings.autoplayVideo,
     updatedAt: Date.now(),
@@ -319,6 +327,22 @@ export async function syncToCloudStorage(settings, favorites, { force = false } 
   const prefsJson = JSON.stringify(safePrefs);
   if (utf8ByteLength(prefsJson) > CLOUD_MAX_BYTES) {
     return { ok: false, reason: 'Размер настроек превышает лимит CloudStorage (4096 байт UTF-8).' };
+  }
+
+  // Optional user credentials sync (only when explicitly enabled by the user)
+  let okCreds = true;
+  if (settings.syncCredentialsInCloud) {
+    const credsPayload = JSON.stringify({
+      userId: String(settings.userId || '').slice(0, 128),
+      apiKey: String(settings.apiKey || '').slice(0, 512),
+      updatedAt: Date.now(),
+    });
+    if (utf8ByteLength(credsPayload) <= CLOUD_MAX_BYTES) {
+      okCreds = await cloudStorageSet(CLOUD_CREDS_KEY, credsPayload);
+    }
+  } else {
+    // Clear stored credentials in cloud if user disabled syncing them
+    await cloudStorageSet(CLOUD_CREDS_KEY, '');
   }
 
   // Pack compact favorites with essential metadata, strictly capped by UTF-8 byte length.
@@ -351,15 +375,28 @@ export async function syncToCloudStorage(settings, favorites, { force = false } 
     compactFavs.push(entry);
   }
 
+  // Sync recent search history
+  const histSource = Array.isArray(history) ? history : loadHistory();
+  const compactHist = [];
+  for (const q of histSource.slice(0, 14)) {
+    const clean = String(q || '').trim().slice(0, 80);
+    if (!clean) continue;
+    if (utf8ByteLength(JSON.stringify([...compactHist, clean])) > CLOUD_MAX_BYTES) break;
+    compactHist.push(clean);
+  }
+
   const favsJson = JSON.stringify(compactFavs);
   const okSettings = await cloudStorageSet(CLOUD_SETTINGS_KEY, prefsJson);
   const okFavs = await cloudStorageSet(CLOUD_FAV_IDS_KEY, favsJson);
+  const okHistory = await cloudStorageSet(CLOUD_HISTORY_KEY, JSON.stringify(compactHist));
 
   return {
-    ok: okSettings || okFavs,
+    ok: okSettings || okFavs || okHistory,
     syncedPrefs: okSettings,
+    syncedCreds: Boolean(settings.syncCredentialsInCloud && okCreds),
     syncedFavs: compactFavs.length,
     totalFavs: Array.isArray(favorites) ? favorites.length : 0,
+    syncedHistory: compactHist.length,
     bytesUsed: {
       prefs: utf8ByteLength(prefsJson),
       favorites: utf8ByteLength(favsJson),
@@ -373,11 +410,16 @@ export async function restoreFromCloudStorage() {
     return { ok: false, reason: 'Telegram CloudStorage недоступен.' };
   }
 
-  const rawPrefs = await cloudStorageGet(CLOUD_SETTINGS_KEY);
-  const rawFavs = await cloudStorageGet(CLOUD_FAV_IDS_KEY);
+  const [rawPrefs, rawCreds, rawFavs, rawHistory] = await Promise.all([
+    cloudStorageGet(CLOUD_SETTINGS_KEY),
+    cloudStorageGet(CLOUD_CREDS_KEY),
+    cloudStorageGet(CLOUD_FAV_IDS_KEY),
+    cloudStorageGet(CLOUD_HISTORY_KEY),
+  ]);
 
   let prefs = null;
   let favs = [];
+  let history = [];
 
   if (rawPrefs) {
     try {
@@ -385,20 +427,39 @@ export async function restoreFromCloudStorage() {
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         prefs = {
           ...(typeof parsed.source === 'string' ? { source: parsed.source } : {}),
+          ...(typeof parsed.customEndpoint === 'string' ? { customEndpoint: sanitizeUrl(parsed.customEndpoint, { allowHttp: true }) } : {}),
+          ...(typeof parsed.customApiType === 'string' ? { customApiType: parsed.customApiType } : {}),
           ...(typeof parsed.columns === 'string' ? { columns: parsed.columns } : {}),
           ...(typeof parsed.fit === 'string' ? { fit: parsed.fit } : {}),
           ...(typeof parsed.paginationMode === 'string' ? { paginationMode: parsed.paginationMode } : {}),
           ...(Number.isFinite(Number(parsed.pageSize)) ? { pageSize: Number(parsed.pageSize) } : {}),
           ...(parsed.safeMode === 'safe' || parsed.safeMode === 'all' ? { safeMode: parsed.safeMode } : {}),
+          ...(typeof parsed.sort === 'string' ? { sort: parsed.sort } : {}),
+          ...(typeof parsed.mediaFilter === 'string' ? { mediaFilter: parsed.mediaFilter } : {}),
+          ...(Number.isFinite(Number(parsed.cacheTtlMinutes)) ? { cacheTtlMinutes: Number(parsed.cacheTtlMinutes) } : {}),
           ...(typeof parsed.syncTelegramTheme === 'boolean' ? { syncTelegramTheme: parsed.syncTelegramTheme } : {}),
           ...(typeof parsed.hapticsEnabled === 'boolean' ? { hapticsEnabled: parsed.hapticsEnabled } : {}),
           ...(typeof parsed.cloudSyncEnabled === 'boolean' ? { cloudSyncEnabled: parsed.cloudSyncEnabled } : {}),
+          ...(typeof parsed.syncCredentialsInCloud === 'boolean' ? { syncCredentialsInCloud: parsed.syncCredentialsInCloud } : {}),
           ...(typeof parsed.loopVideo === 'boolean' ? { loopVideo: parsed.loopVideo } : {}),
           ...(typeof parsed.autoplayVideo === 'boolean' ? { autoplayVideo: parsed.autoplayVideo } : {}),
         };
       }
     } catch {
       prefs = null;
+    }
+  }
+
+  if (rawCreds) {
+    try {
+      const parsed = JSON.parse(rawCreds);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        prefs = prefs || {};
+        if (typeof parsed.userId === 'string') prefs.userId = parsed.userId.slice(0, 128);
+        if (typeof parsed.apiKey === 'string') prefs.apiKey = parsed.apiKey.slice(0, 512);
+      }
+    } catch {
+      // Ignore malformed credentials
     }
   }
 
@@ -443,9 +504,39 @@ export async function restoreFromCloudStorage() {
     }
   }
 
+  if (rawHistory) {
+    try {
+      const parsed = JSON.parse(rawHistory);
+      if (Array.isArray(parsed)) {
+        history = parsed.filter((s) => typeof s === 'string' && s.trim()).slice(0, 14);
+      }
+    } catch {
+      history = [];
+    }
+  }
+
   return {
-    ok: Boolean(prefs || favs.length),
+    ok: Boolean(prefs || favs.length || history.length),
     prefs,
     favs,
+    history,
   };
+}
+
+export function mergeHistory(cloudHistory) {
+  if (!Array.isArray(cloudHistory) || cloudHistory.length === 0) return loadHistory();
+  const merged = [...new Set([...loadHistory(), ...cloudHistory])].slice(0, 14);
+  writeJSON(KEYS.history, merged);
+  return merged;
+}
+
+let cloudSyncTimer = null;
+export function scheduleCloudSync(getSettings, getFavorites, delayMs = 600) {
+  if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = setTimeout(() => {
+    cloudSyncTimer = null;
+    const s = getSettings();
+    if (!s || s.cloudSyncEnabled === false) return;
+    syncToCloudStorage(s, getFavorites(), { history: loadHistory() }).catch(() => {});
+  }, delayMs);
 }
